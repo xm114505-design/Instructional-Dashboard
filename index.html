@@ -271,6 +271,25 @@ select.ps{min-height:42px;font-weight:700}
 select.ps.warn{background:#F1D6DD;color:#7A3A4A}
 
 
+body.fl{margin:0;padding:8px;height:auto;background:#F4F6F2}
+.flt{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.flt button{min-height:42px;padding:0 12px;border:1px solid #D9E0DA;border-bottom-width:3px;border-radius:12px;background:#fff;font-weight:700;font-size:1rem}
+.flt button.on{background:#4F7A69;color:#fff;border-color:#4F7A69}
+.flt button:disabled{opacity:.4}
+.flm{min-height:1.5em;color:#5F7390;font-weight:700;margin-bottom:4px}
+.flg{display:grid;gap:5px}
+.ftt{position:relative;min-height:64px;border:1px solid #D9E0DA;border-bottom-width:3px;border-radius:12px;background:#fff;display:grid;place-items:center;padding:2px;font-weight:700}
+.ftt b{font-size:1.35rem;line-height:1}
+.ftt small{font-size:.72rem;font-weight:400}
+.ftt i{position:absolute;top:2px;right:6px;font-style:normal;font-size:.85rem;font-weight:700}
+.ftg{min-height:46px;border:1px solid #D9E0DA;border-radius:12px;background:#fff;font-weight:700;display:grid;place-items:center;line-height:1.1;font-size:.95rem}
+.ftg small{font-size:.7rem;font-weight:400}
+.ftg.ok{background:#F2C94C;border-color:#C79B2D}
+[data-sj=chinese] .lv1{background:#D7EBD9}[data-sj=chinese] .lv2{background:#A9D5AE}[data-sj=chinese] .lv3{background:#6FB87A}[data-sj=chinese] .lv4{background:#3E8E5A;color:#fff}
+[data-sj=chinese] .lv4 small{color:#fff}
+[data-sj=math] .lv1{background:#F6D5D5}[data-sj=math] .lv2{background:#EBA7A7}[data-sj=math] .lv3{background:#DC7474}[data-sj=math] .lv4{background:#C94C4C;color:#fff}
+[data-sj=math] .lv4 small{color:#fff}
+
 </style>
 </head>
 <body>
@@ -642,7 +661,7 @@ const attendance = {
 const points = {
   id: "points", icon: "⭐", title: "加分系統", subj: "chinese", sel: new Set(), summary: async () => null,
   async render(el) {
-    const p = await getKV("points", { studentCount: 28, scores: {} }), att = await getKV("attendance", {});
+    const p = await getPts(), att = await getKV("attendance", {});
     const S = [["chinese", "國語"], ["math", "數學"], ["order", "綜合（秩序）"]], list = seatList(p.studentCount), nums = list.map(r => r.seat);
     const PRE = { chinese: [1, 2, 3, -1], math: [1, 2, 3, -1], order: [1, 3, 6, 10, 15, -5, -10] };
     const names = Object.fromEntries(list.map(r => [r.seat, r.name]));
@@ -650,13 +669,14 @@ const points = {
     el.innerHTML = `<div id="pBody"></div>`; bigClock(el, true);
     const draw = () => { const ch = this.subj === "chinese" && grid.length, cells = ch ? grid : nums;
       el.dataset.sj = this.subj;
-      $("#pBody").innerHTML = `<h2>加分系統</h2><div class="bar">${S.map(([k, n]) => `<button class="chip k-${k} ${k === this.subj ? "on" : ""}" data-sj="${k}">${n}</button>`).join("")}</div>
+      $("#pBody").innerHTML = `<h2>加分系統</h2><div class="bar">${S.map(([k, n]) => `<button class="chip k-${k} ${k === this.subj ? "on" : ""}" data-sj="${k}">${n}</button>`).join("")}<button class="btn hot" id="pFloat" style="margin-left:auto">懸浮加分視窗（點一下＋1）</button></div>
         <div class="bar"><button class="chip" data-all="1">全選全班</button><button class="chip" data-none="1">清除選取</button><b>已選 ${this.sel.size} 人</b>
         ${PRE[this.subj].map(v => `<button class="btn on" data-ap="${v}" ${this.sel.size ? "" : "disabled"}>${v > 0 ? "＋" : "－"}${Math.abs(v)}</button>`).join("")}</div>
         <div class="seats" style="grid-template-columns:repeat(${ch ? 6 : 10},1fr)">${cells.map(s => s ? `<button class="seat ${this.sel.has(s) ? "sel" : ""}" data-seat="${s}">${s}<small>${esc(names[s])}</small><b>${p.scores[s]?.[this.subj] || 0}</b></button>` : `<span></span>`).join("")}</div>
         <div class="bar"><button class="chip" id="pX">匯出 Excel（CSV）</button><button class="chip" id="pR1">清空當前科目分數</button><button class="chip" id="pR2">重置全部分數</button></div>`; };
     el.onclick = async e => { const t = e.target.closest("button"); if (!t || t.disabled) return; const d = t.dataset;
       if (d.sj) this.subj = d.sj;
+      else if (t.id === "pFloat") { openFloat(this.subj === "math" ? "math" : "chinese"); return; }
       else if (d.all) this.sel = new Set(nums); else if (d.none) this.sel = new Set();
       else if (d.seat) { const s = +d.seat; this.sel.has(s) ? this.sel.delete(s) : this.sel.add(s); }
       else if (d.ap) { for (const s of this.sel) { const o = (p.scores[s] ||= {}); o[this.subj] = (o[this.subj] || 0) + +d.ap; } this.sel = new Set(); await setKV("points", p); }
@@ -1010,13 +1030,46 @@ const vote = {
   }
 };
 
+// ---- 懸浮加分視窗：點一下 +1、再點 +2（顏色變深）、上一步、小組加分；簡報全螢幕時用 Document Picture-in-Picture 浮在最上層 ----
+const PTS = { p: null, dirty: false, tm: null };
+const getPts = async () => { if (!PTS.p) PTS.p = { studentCount: 28, scores: {}, ...(await getKV("points", {})) }; return PTS.p; };
+const savePts = () => { PTS.dirty = true; clearTimeout(PTS.tm); PTS.tm = setTimeout(async () => { try { await setKV("points", PTS.p); } catch (e) { alert("加分儲存失敗：" + e.message); } PTS.dirty = false; }, 500); };
+let FLOAT = null;
+async function openFloat(subj0) {
+  if (FLOAT && FLOAT.win && !FLOAT.win.closed) { FLOAT.win.focus?.(); return; }
+  let P = await getPts(); const att = await getKV("attendance", {}), list = seatList(P.studentCount), nums = list.map(r => r.seat), nm = Object.fromEntries(list.map(r => [r.seat, r.name]));
+  const T = today();
+  const grid = (att.seatGrid || []).map(Number).filter(n => !isNaN(n)).map(s => nums.includes(s) ? s : 0);
+  const prep = () => { P.sess ||= {}; P.sessG ||= {}; if (P.sessDate !== T) { P.sess = {}; P.sessG = {}; P.sessDate = T; } }; prep();
+  let win = null; try { if (window.documentPictureInPicture) win = await documentPictureInPicture.requestWindow({ width: 500, height: 680 }); } catch (e) { win = null; }
+  if (!win) win = window.open("", "ptsFloat", "popup=yes,width=500,height=680");
+  if (!win) { alert("瀏覽器擋住了彈出視窗，請允許本網站的彈出視窗後再試一次。"); return; }
+  const doc = win.document; doc.title = "懸浮加分"; document.querySelectorAll("style").forEach(s => doc.head.append(s.cloneNode(true))); doc.body.className = "fl";
+  const st = { subj: subj0 || "chinese", gm: "col", stack: [], msg: "", cf: false }; FLOAT = { win };
+  const paint = () => { const S = (P.sess[st.subj] ||= {}), map = st.subj === "chinese" && grid.length, cells = map ? grid : nums, cols = map ? 6 : 7;
+    const tile = s => s ? `<button class="ftt lv${Math.min(S[s] || 0, 4)}" data-s="${s}"><b>${s}</b><small>${esc(nm[s])}</small>${S[s] ? `<i>+${S[s]}</i>` : ""}</button>` : "<span></span>";
+    doc.body.innerHTML = `<div class="flw" data-sj="${st.subj}"><div class="flt"><button data-sj="chinese" class="${st.subj === "chinese" ? "on" : ""}">國語</button><button data-sj="math" class="${st.subj === "math" ? "on" : ""}">數學</button>
+      <button id="fUndo" ${st.stack.length ? "" : "disabled"}>↶ 上一步</button><button id="fClr">${st.cf ? "再按一次確認" : "清除本節標記"}</button></div>
+      <div class="flm">本節已加分 ${Object.keys(S).filter(k => S[k] > 0).length} 人　${esc(st.msg)}</div><div class="flg" style="grid-template-columns:repeat(${cols},1fr)">${cells.map(tile).join("")}</div></div>`; };
+  const add = s => { const sc = (P.scores[s] ||= {}), S = (P.sess[st.subj] ||= {}); sc[st.subj] = (sc[st.subj] || 0) + 1; S[s] = (S[s] || 0) + 1; st.stack.push({ t: "s", sj: st.subj, s }); savePts(); };
+  const undo = () => { const u = st.stack.pop(); if (!u) return; P.scores[u.s][u.sj]--; P.sess[u.sj][u.s]--; st.msg = "已復原上一步"; savePts(); };
+  doc.body.onclick = e => { const t = e.target.closest("button"); if (!t || t.disabled) return; const d = t.dataset; st.msg = ""; if (t.id !== "fClr") st.cf = false;
+    if (d.sj) st.subj = d.sj; else if (d.s) add(+d.s); else if (t.id === "fUndo") undo();
+    else if (t.id === "fClr") { if (!st.cf) { st.cf = true; setTimeout(() => { st.cf = false; paint(); }, 3000); } else { P.sess[st.subj] = {}; st.stack = st.stack.filter(u => u.sj !== st.subj); st.cf = false; st.msg = "已清除本節標記（總分不變）"; savePts(); } } else return;
+    paint(); };
+  const hk = async keys => { if (keys.includes("points") && !PTS.dirty) { PTS.p = null; P = await getPts(); prep(); paint(); } };
+  hooks.add(hk);
+  win.addEventListener("pagehide", () => { hooks.delete(hk); FLOAT = null; clearTimeout(PTS.tm); if (PTS.dirty) setKV("points", PTS.p).finally(() => { PTS.dirty = false; if (cur === "points") go("points"); }); else if (cur === "points") go("points"); });
+  paint();
+}
+
 const MODS = [home, corrections, points, attendance, weekly, vote, memo, exam, board, data, settings];
 
 function fill() { $("#clsName").textContent = ctx.cfg.className; $("#clsInfo").textContent = `${ctx.roster.length} 位學生`; }
 let cur = "home", pend = false, unsub = null;
 const busy = () => { const e = document.activeElement; return !!e && !!e.matches && e.matches("input,textarea,select,[contenteditable='true']"); };
 function refresh() { if (busy() || window.__dirty) { pend = true; setTimeout(() => pend && refresh(), 1500); return; } pend = false; go(cur); }
-const onRemote = async keys => { if (hooks.size) { for (const h of hooks) await h(keys); return; }
+const onRemote = async keys => { if (keys.includes("points") && !PTS.dirty) PTS.p = null; if (hooks.size) { for (const h of hooks) await h(keys); return; }
   if (document.querySelector(".projw.ov, .mproj")) return; refresh(); };
 function go(id) { cur = id;
   $("#nav").innerHTML = MODS.map(m => `<button data-go="${m.id}" class="${m.id === id ? "on" : ""}"><span>${m.icon}</span><span class="t">${m.title}</span></button>`).join("");
