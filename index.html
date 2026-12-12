@@ -290,6 +290,17 @@ body.fl{margin:0;padding:8px;height:auto;background:#F4F6F2}
 [data-sj=math] .lv1{background:#F6D5D5}[data-sj=math] .lv2{background:#EBA7A7}[data-sj=math] .lv3{background:#DC7474}[data-sj=math] .lv4{background:#C94C4C;color:#fff}
 [data-sj=math] .lv4 small{color:#fff}
 
+body.fl{overflow:hidden;padding:4px}
+.flw{display:flex;flex-direction:column;height:calc(100vh - 8px)}
+.flt{gap:4px;margin:0 0 4px;flex:none;flex-wrap:nowrap}
+.flt button{min-height:28px;padding:0 8px;font-size:12px;border-bottom-width:2px;border-radius:8px;white-space:nowrap}
+.flm{flex:none;margin:0 0 0 auto;min-height:0;font-size:11px;white-space:nowrap}
+.flg{flex:1;min-height:0;gap:3px;container-type:size}
+.ftt{min-height:0;padding:0;border-bottom-width:2px;border-radius:8px}
+.ftt b{font-size:clamp(11px,calc(100cqh / var(--rows) * .42),32px)}
+.ftt small{font-size:clamp(8px,calc(100cqh / var(--rows) * .2),14px)}
+.ftt i{top:1px;right:3px;font-size:clamp(8px,calc(100cqh / var(--rows) * .2),14px)}
+
 </style>
 </head>
 <body>
@@ -1041,20 +1052,21 @@ async function openFloat(subj0) {
   const T = today();
   const grid = (att.seatGrid || []).map(Number).filter(n => !isNaN(n)).map(s => nums.includes(s) ? s : 0);
   const prep = () => { P.sess ||= {}; P.sessG ||= {}; if (P.sessDate !== T) { P.sess = {}; P.sessG = {}; P.sessDate = T; } }; prep();
-  let win = null; try { if (window.documentPictureInPicture) win = await documentPictureInPicture.requestWindow({ width: 500, height: 680 }); } catch (e) { win = null; }
-  if (!win) win = window.open("", "ptsFloat", "popup=yes,width=500,height=680");
+  let win = null; try { if (window.documentPictureInPicture) win = await documentPictureInPicture.requestWindow({ width: 420, height: 330 }); } catch (e) { win = null; }
+  if (!win) win = window.open("", "ptsFloat", "popup=yes,width=420,height=330");
   if (!win) { alert("瀏覽器擋住了彈出視窗，請允許本網站的彈出視窗後再試一次。"); return; }
   const doc = win.document; doc.title = "懸浮加分"; document.querySelectorAll("style").forEach(s => doc.head.append(s.cloneNode(true))); doc.body.className = "fl";
-  const st = { subj: subj0 || "chinese", gm: "col", stack: [], msg: "", cf: false }; FLOAT = { win };
+  const st = { subj: subj0 || "chinese", gm: "col", stack: [], msg: "", cf: false, names: true }; FLOAT = { win };
   const paint = () => { const S = (P.sess[st.subj] ||= {}), map = st.subj === "chinese" && grid.length, cells = map ? grid : nums, cols = map ? 6 : 7;
-    const tile = s => s ? `<button class="ftt lv${Math.min(S[s] || 0, 4)}" data-s="${s}"><b>${s}</b><small>${esc(nm[s])}</small>${S[s] ? `<i>+${S[s]}</i>` : ""}</button>` : "<span></span>";
+    const rows = Math.ceil(cells.length / cols), tile = s => s ? `<button class="ftt lv${Math.min(S[s] || 0, 4)}" data-s="${s}"><b>${s}</b>${st.names ? `<small>${esc(nm[s])}</small>` : ""}${S[s] ? `<i>+${S[s]}</i>` : ""}</button>` : "<span></span>";
     doc.body.innerHTML = `<div class="flw" data-sj="${st.subj}"><div class="flt"><button data-sj="chinese" class="${st.subj === "chinese" ? "on" : ""}">國語</button><button data-sj="math" class="${st.subj === "math" ? "on" : ""}">數學</button>
-      <button id="fUndo" ${st.stack.length ? "" : "disabled"}>↶ 上一步</button><button id="fClr">${st.cf ? "再按一次確認" : "清除本節標記"}</button></div>
-      <div class="flm">本節已加分 ${Object.keys(S).filter(k => S[k] > 0).length} 人　${esc(st.msg)}</div><div class="flg" style="grid-template-columns:repeat(${cols},1fr)">${cells.map(tile).join("")}</div></div>`; };
+      <button id="fUndo" ${st.stack.length ? "" : "disabled"}>↶ 上一步</button><button id="fNm" class="${st.names ? "on" : ""}">姓名</button><button id="fClr">${st.cf ? "再按確認" : "清除標記"}</button>
+      <span class="flm">本節 ${Object.keys(S).filter(k => S[k] > 0).length} 人 ${esc(st.msg)}</span></div>
+      <div class="flg" style="grid-template-columns:repeat(${cols},1fr);grid-template-rows:repeat(${rows},1fr);--rows:${rows}">${cells.map(tile).join("")}</div></div>`; };
   const add = s => { const sc = (P.scores[s] ||= {}), S = (P.sess[st.subj] ||= {}); sc[st.subj] = (sc[st.subj] || 0) + 1; S[s] = (S[s] || 0) + 1; st.stack.push({ t: "s", sj: st.subj, s }); savePts(); };
   const undo = () => { const u = st.stack.pop(); if (!u) return; P.scores[u.s][u.sj]--; P.sess[u.sj][u.s]--; st.msg = "已復原上一步"; savePts(); };
   doc.body.onclick = e => { const t = e.target.closest("button"); if (!t || t.disabled) return; const d = t.dataset; st.msg = ""; if (t.id !== "fClr") st.cf = false;
-    if (d.sj) st.subj = d.sj; else if (d.s) add(+d.s); else if (t.id === "fUndo") undo();
+    if (d.sj) st.subj = d.sj; else if (d.s) add(+d.s); else if (t.id === "fUndo") undo(); else if (t.id === "fNm") st.names = !st.names;
     else if (t.id === "fClr") { if (!st.cf) { st.cf = true; setTimeout(() => { st.cf = false; paint(); }, 3000); } else { P.sess[st.subj] = {}; st.stack = st.stack.filter(u => u.sj !== st.subj); st.cf = false; st.msg = "已清除本節標記（總分不變）"; savePts(); } } else return;
     paint(); };
   const hk = async keys => { if (keys.includes("points") && !PTS.dirty) { PTS.p = null; P = await getPts(); prep(); paint(); } };
