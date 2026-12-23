@@ -301,6 +301,9 @@ body.fl{overflow:hidden;padding:4px}
 .ftt small{font-size:clamp(8px,calc(100cqh / var(--rows) * .2),14px)}
 .ftt i{top:1px;right:3px;font-size:clamp(8px,calc(100cqh / var(--rows) * .2),14px)}
 
+.mbox{flex:1;width:100%;min-height:0;display:grid;place-items:center;border:6px solid #000;border-radius:40px;background:#fff;text-align:center;padding:2vh 3vw}
+.mbox div{font-size:clamp(3rem,11vw,14rem);font-weight:700;line-height:1.2;white-space:pre-wrap}
+
 </style>
 </head>
 <body>
@@ -405,7 +408,11 @@ const BOARD0 = { settings: { semesterStart: "2026-08-31" }, events: [], morningT
 
 const home = {
   id: "home", icon: "🏠", title: "首頁", summary: async () => null,
-  async render(el) { const p = buildProj(await getKV("board", BOARD0), false); el.append(p); window.__iv = p._iv; }
+  async render(el) {
+    const M = await loadMask(), act = activeMask(M), p = act ? buildMask(act.text) : buildProj(await getKV("board", BOARD0), false);
+    el.append(p); window.__iv = p._iv;
+    window.__iv2 = setInterval(() => { const n = activeMask(M); if (JSON.stringify([n?.key, n?.text]) !== JSON.stringify([act?.key, act?.text])) go("home"); }, 15000);
+  }
 };
 const seatNums = () => seatList().map(r => r.seat);
 const DAYS = ["一", "二", "三", "四", "五"];
@@ -414,7 +421,7 @@ const DAYS = ["一", "二", "三", "四", "五"];
 function buildProj(b, overlay) {
   const d = dow(today()), day = d ? (b.weeksData?.[weekNo(b, today())]?.[d] || {}) : {};
   const p = document.createElement("div"); p.className = "projw" + (overlay ? " ov" : "");
-  p.innerHTML = `<button class="pc" id="pT" style="left:12px;right:auto">＋ 訂正表</button>${overlay ? `<button class="pc" id="pX">✕</button>` : ""}
+  p.innerHTML = `<button class="pc" id="pT" style="left:12px;right:auto">＋ 訂正表</button>${overlay ? `<button class="pc" id="pX">✕</button>` : `<button class="pc" id="mLock" title="屏蔽模式管理（需密鑰）">🔒</button>`}
     <div class="pclk"></div><div class="pdate"></div><div class="pbox">
     <section><h2>早自修任務：</h2><div id="pM" contenteditable="true">${esc(d ? (b.morningOverride?.[today()] ?? b.morningTemplates?.[d]) : "")}</div></section>
     <section><h2>聯絡簿：</h2><div id="pH" contenteditable="true">${esc(day.homework)}</div></section></div>`;
@@ -422,7 +429,7 @@ function buildProj(b, overlay) {
     p.querySelector(".pclk").textContent = [n.getHours(), n.getMinutes(), n.getSeconds()].map(x => String(x).padStart(2, "0")).join("：");
     p.querySelector(".pdate").textContent = n.toLocaleDateString("zh-TW", { year: "numeric", month: "long", day: "numeric", weekday: "long" }); };
   clk(); const iv = (p._iv = setInterval(clk, 1000));
-  p.onclick = e => { if (e.target.id === "pX") { clearInterval(iv); p.remove(); } if (e.target.id === "pT") floatTracker(p, b); };
+  p.onclick = e => { if (e.target.id === "pX") { clearInterval(iv); p.remove(); } if (e.target.id === "pT") floatTracker(p, b); if (e.target.id === "mLock") openMaskAdmin(); };
   p.addEventListener("focusout", async e => { if (!d) return; const v = e.target.innerText.replace(/\n+$/, "");
     if (e.target.id === "pH") { const wk = weekNo(b, today()); ((b.weeksData ||= {})[wk] ||= {})[d] = { ...(b.weeksData[wk][d] || {}), homework: v }; }
     else if (e.target.id === "pM") (b.morningOverride ||= {})[today()] = v;
@@ -1073,6 +1080,51 @@ async function openFloat(subj0) {
   hooks.add(hk);
   win.addEventListener("pagehide", () => { hooks.delete(hk); FLOAT = null; clearTimeout(PTS.tm); if (PTS.dirty) setKV("points", PTS.p).finally(() => { PTS.dirty = false; if (cur === "points") go("points"); }); else if (cur === "points") go("points"); });
   paint();
+}
+
+// ---- 首頁屏蔽模式：固定時段改顯示「外掃時間／操場升旗」等文字（保留大時鐘），密鑰進後台調整 ----
+const MASK0 = () => ({ pin: "0602", manual: null, skip: {}, ovr: {}, rules: [{ id: "r1", on: true, days: [1, 4], start: "07:55", end: "08:20", text: "外掃時間" }, { id: "r2", on: true, days: [2], start: "07:55", end: "08:20", text: "操場升旗" }] });
+const loadMask = async () => ({ ...MASK0(), ...(await getKV("mask", {})) });
+const activeMask = M => { const n = new Date(), t = n.getHours() * 60 + n.getMinutes(), g = n.getDay(), T = today();
+  if (M.manual && M.manual.d === T) return { key: "manual", text: M.manual.text, manual: true };
+  const r = (M.rules || []).find(r => r.on !== false && (r.days || []).includes(g) && t >= mnt(r.start) && t < mnt(r.end) && (M.skip || {})[r.id] !== T);
+  return r ? { key: r.id, id: r.id, text: (M.ovr || {})[r.id]?.d === T ? M.ovr[r.id].t : r.text } : null; };
+function buildMask(text) {
+  const p = document.createElement("div"); p.className = "projw";
+  p.innerHTML = `<button class="pc" id="mLock" title="屏蔽模式管理（需密鑰）">🔒</button><div class="pclk"></div><div class="pdate"></div><div class="mbox"><div>${esc(text)}</div></div>`;
+  const clk = () => { const n = new Date(), z = x => String(x).padStart(2, "0"); p.querySelector(".pclk").textContent = `${z(n.getHours())}：${z(n.getMinutes())}：${z(n.getSeconds())}`;
+    p.querySelector(".pdate").textContent = n.toLocaleDateString("zh-TW", { year: "numeric", month: "long", day: "numeric", weekday: "long" }); };
+  clk(); p._iv = setInterval(clk, 1000); p.onclick = e => { if (e.target.id === "mLock") openMaskAdmin(); }; return p;
+}
+async function openMaskAdmin() {
+  const M = await loadMask(), ov = document.createElement("div"); ov.className = "exset"; document.body.append(ov);
+  const DAYN = ["一", "二", "三", "四", "五"], close = () => { ov.remove(); if (cur === "home") go("home"); };
+  const gate = () => { ov.innerHTML = `<div class="card exfm" style="max-width:380px"><h2 style="margin-top:0">請輸入密鑰</h2><input id="mPin" type="password" inputmode="numeric" autocomplete="off" placeholder="密鑰">
+    <div class="bar"><button class="btn on" id="mOk">確定</button><button class="chip" id="mNo">取消</button></div><p id="mErr" style="color:#8A2F2F;font-weight:700;margin:0"></p></div>`; setTimeout(() => $("#mPin")?.focus(), 50); };
+  const readRules = () => [...ov.querySelectorAll(".mr")].map(r => ({ id: r.dataset.id, on: r.querySelector(".rOn").checked, days: [...r.querySelectorAll(".rD:checked")].map(x => +x.value), start: r.querySelector(".rS").value || "07:55", end: r.querySelector(".rE").value || "08:20", text: r.querySelector(".rT").value.trim() }));
+  const panel = () => { const act = activeMask(M);
+    ov.innerHTML = `<div class="card exfm"><h2 style="margin-top:0">屏蔽模式管理</h2>
+      <div class="brd">${act ? `目前正在屏蔽，畫面顯示：<b>${esc(act.text)}</b>` : "目前沒有屏蔽，首頁顯示聯絡簿"}</div>
+      ${act ? `<div class="bar"><input id="mNow" value="${esc(act.text)}" placeholder="顯示內容" style="flex:1;min-width:200px"><button class="chip" id="mSetNow">更新顯示內容（僅今天）</button></div><div class="bar"><button class="btn on" id="mStop">提早結束屏蔽，恢復聯絡簿</button></div>`
+        : `<div class="bar"><input id="mNowT" placeholder="立即屏蔽的顯示內容，例如：臨時集合" style="flex:1;min-width:200px"><button class="btn on" id="mStart">立即屏蔽</button></div>`}
+      <h3>每週固定屏蔽時段</h3>${(M.rules || []).map(r => `<div class="row mr" data-id="${r.id}" style="flex-wrap:wrap"><label><input type="checkbox" class="rOn" ${r.on !== false ? "checked" : ""} style="width:auto"> 啟用</label>
+        ${DAYN.map((n, i) => `<label><input type="checkbox" class="rD" value="${i + 1}" ${(r.days || []).includes(i + 1) ? "checked" : ""} style="width:auto">週${n}</label>`).join(" ")}
+        <input type="time" class="rS" value="${r.start}" style="width:130px"><input type="time" class="rE" value="${r.end}" style="width:130px"><input class="rT" value="${esc(r.text)}" placeholder="顯示內容" style="flex:1;min-width:160px"><button class="chip" data-rd="${r.id}">刪除</button></div>`).join("")}
+      <div class="bar"><button class="chip" id="mAdd">＋ 新增時段</button></div>
+      <label>變更密鑰（不修改請留空）<input id="mNew" inputmode="numeric" autocomplete="off"></label>
+      <div class="bar"><button class="btn on" id="mSave">儲存並關閉</button><button class="chip" id="mNo">關閉</button></div></div>`; };
+  ov.onclick = async e => { const t = e.target.closest("button"); if (!t) return; const T = today();
+    if (t.id === "mNo") return ov.remove();
+    if (t.id === "mOk") { if ($("#mPin").value === String(M.pin)) return panel(); $("#mErr").textContent = "密鑰錯誤"; $("#mPin").value = ""; return; }
+    if (t.id === "mAdd") { M.rules = readRules(); M.rules.push({ id: "r" + Date.now(), on: true, days: [3], start: "07:55", end: "08:20", text: "" }); return panel(); }
+    if (t.dataset.rd) { M.rules = readRules().filter(r => r.id !== t.dataset.rd); return panel(); }
+    const act = activeMask(M);
+    if (t.id === "mStart") { const v = $("#mNowT").value.trim(); if (!v) return; M.manual = { text: v, d: T }; await setKV("mask", M); return close(); }
+    if (t.id === "mSetNow") { const v = $("#mNow").value.trim(); if (!v || !act) return; if (act.manual) M.manual.text = v; else (M.ovr ||= {})[act.id] = { d: T, t: v }; await setKV("mask", M); return close(); }
+    if (t.id === "mStop") { if (act?.manual) M.manual = null; else if (act) (M.skip ||= {})[act.id] = T; await setKV("mask", M); return close(); }
+    if (t.id === "mSave") { M.rules = readRules().filter(r => r.days.length && r.text); const np = $("#mNew").value.trim(); if (np) M.pin = np; await setKV("mask", M); return close(); } };
+  ov.onkeydown = e => { if (e.key === "Enter" && $("#mPin")) $("#mOk").click(); };
+  gate();
 }
 
 const MODS = [home, corrections, points, attendance, weekly, vote, memo, exam, board, data, settings];
