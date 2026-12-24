@@ -434,6 +434,7 @@ function buildProj(b, overlay) {
     if (e.target.id === "pH") { const wk = weekNo(b, today()); ((b.weeksData ||= {})[wk] ||= {})[d] = { ...(b.weeksData[wk][d] || {}), homework: v }; }
     else if (e.target.id === "pM") (b.morningOverride ||= {})[today()] = v;
     else return; await setKV("board", b); });
+  if (!overlay && b.tracker?.open) floatTracker(p, b);
   return p;
 }
 const openProj = b => document.body.append(buildProj(b, true));
@@ -446,19 +447,23 @@ function bigClock(el, small) {
 function floatTracker(p, b) {
   if (p.querySelector(".ft")) return;
   const tr = (b.tracker ||= { title: "消毒", status: {} }); tr.status ||= {};
-  const f = document.createElement("div"); f.className = "ft"; f.style.left = "58%"; f.style.top = "38%";
-  const draw = () => f.innerHTML = `<div class="fh"><input id="fT" value="${esc(tr.title)}"><button data-r="1" title="全部重設">↺</button><button data-x="1" title="關閉">✕</button></div>
-    <div class="fg">${seatNums().map(s => `<button class="${tr.status[s] ? "d" : ""}" data-s="${s}">${s}</button>`).join("")}</div>`;
+  const keep = !p.classList.contains("ov"), sv = () => setKV("board", b);   // 首頁上的訂正表會記住「開著／收合／位置」，切換頁面再回來仍保持
+  if (keep && !tr.open) { tr.open = true; sv(); }
+  const f = document.createElement("div"); f.className = "ft";
+  f.style.left = tr.x != null ? `min(${tr.x}px, calc(100% - 220px))` : "58%"; f.style.top = tr.y != null ? `min(${tr.y}px, calc(100% - 120px))` : "38%";
+  const draw = () => f.innerHTML = `<div class="fh"><input id="fT" value="${esc(tr.title)}"><button data-r="1" title="全部重設">↺</button><button data-m="1" title="收合／展開">${tr.min ? "展開" : "收合"}</button><button data-x="1" title="關閉">✕</button></div>
+    <div class="fg" ${tr.min ? "hidden" : ""}>${seatNums().map(s => `<button class="${tr.status[s] ? "d" : ""}" data-s="${s}">${s}</button>`).join("")}</div>`;
   draw(); p.append(f);
   f.onpointerdown = e => { if (!e.target.closest(".fh") || e.target.closest("input,button")) return;
     const ox = e.clientX - f.offsetLeft, oy = e.clientY - f.offsetTop; f.setPointerCapture(e.pointerId);
     f.onpointermove = m => { f.style.left = m.clientX - ox + "px"; f.style.top = m.clientY - oy + "px"; };
-    f.onpointerup = () => f.onpointermove = null; };
+    f.onpointerup = () => { f.onpointermove = null; if (keep) { tr.x = f.offsetLeft; tr.y = f.offsetTop; sv(); } }; };
   f.onclick = async e => { const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.x) return f.remove();
+    if (t.dataset.x) { if (keep) { tr.open = false; await sv(); } return f.remove(); }
+    if (t.dataset.m) { tr.min = !tr.min; if (keep) await sv(); return draw(); }
     if (t.dataset.r) tr.status = {}; else if (t.dataset.s) tr.status[t.dataset.s] = !tr.status[t.dataset.s]; else return;
-    await setKV("board", b); draw(); };
-  f.onchange = async e => { if (e.target.id === "fT") { tr.title = e.target.value; await setKV("board", b); } };
+    await sv(); draw(); };
+  f.onchange = async e => { if (e.target.id === "fT") { tr.title = e.target.value; await sv(); } };
 }
 
 // ---- 班級黑板：一頁一週，「作業」欄即當天聯絡簿 ----
@@ -1087,6 +1092,7 @@ const MASK0 = () => ({ pin: "0602", manual: null, skip: {}, ovr: {}, rules: [{ i
 const loadMask = async () => ({ ...MASK0(), ...(await getKV("mask", {})) });
 const activeMask = M => { const n = new Date(), t = n.getHours() * 60 + n.getMinutes(), g = n.getDay(), T = today();
   if (M.manual && M.manual.d === T) return { key: "manual", text: M.manual.text, manual: true };
+  if (M.offUntil && T <= M.offUntil) return null;
   const r = (M.rules || []).find(r => r.on !== false && (r.days || []).includes(g) && t >= mnt(r.start) && t < mnt(r.end) && (M.skip || {})[r.id] !== T);
   return r ? { key: r.id, id: r.id, text: (M.ovr || {})[r.id]?.d === T ? M.ovr[r.id].t : r.text } : null; };
 function buildMask(text) {
@@ -1107,9 +1113,12 @@ async function openMaskAdmin() {
       <div class="brd">${act ? `目前正在屏蔽，畫面顯示：<b>${esc(act.text)}</b>` : "目前沒有屏蔽，首頁顯示聯絡簿"}</div>
       ${act ? `<div class="bar"><input id="mNow" value="${esc(act.text)}" placeholder="顯示內容" style="flex:1;min-width:200px"><button class="chip" id="mSetNow">更新顯示內容（僅今天）</button></div><div class="bar"><button class="btn on" id="mStop">提早結束屏蔽，恢復聯絡簿</button></div>`
         : `<div class="bar"><input id="mNowT" placeholder="立即屏蔽的顯示內容，例如：臨時集合" style="flex:1;min-width:200px"><button class="btn on" id="mStart">立即屏蔽</button></div>`}
+      <h3>暫停自動屏蔽（下雨、臨時活動，讓孩子可以抄聯絡簿）</h3>
+      ${M.offUntil && M.offUntil >= today() ? `<div class="brd">自動屏蔽已暫停到 ${M.offUntil.slice(5)}　<button class="chip" id="mResume">恢復自動屏蔽</button></div>` : ""}
+      <div class="bar"><button class="chip" id="mOffToday">今天不屏蔽</button><button class="chip" id="mOffWeek">本週不屏蔽（到週五）</button><input type="date" id="mOffD" style="width:180px"><button class="chip" id="mOffTo">不屏蔽到這天</button></div>
       <h3>每週固定屏蔽時段</h3>${(M.rules || []).map(r => `<div class="row mr" data-id="${r.id}" style="flex-wrap:wrap"><label><input type="checkbox" class="rOn" ${r.on !== false ? "checked" : ""} style="width:auto"> 啟用</label>
         ${DAYN.map((n, i) => `<label><input type="checkbox" class="rD" value="${i + 1}" ${(r.days || []).includes(i + 1) ? "checked" : ""} style="width:auto">週${n}</label>`).join(" ")}
-        <input type="time" class="rS" value="${r.start}" style="width:130px"><input type="time" class="rE" value="${r.end}" style="width:130px"><input class="rT" value="${esc(r.text)}" placeholder="顯示內容" style="flex:1;min-width:160px"><button class="chip" data-rd="${r.id}">刪除</button></div>`).join("")}
+        <input type="time" class="rS" value="${r.start}" style="width:170px"><input type="time" class="rE" value="${r.end}" style="width:170px"><input class="rT" value="${esc(r.text)}" placeholder="顯示內容" style="flex:1;min-width:160px"><button class="chip" data-rd="${r.id}">刪除</button></div>`).join("")}
       <div class="bar"><button class="chip" id="mAdd">＋ 新增時段</button></div>
       <label>變更密鑰（不修改請留空）<input id="mNew" inputmode="numeric" autocomplete="off"></label>
       <div class="bar"><button class="btn on" id="mSave">儲存並關閉</button><button class="chip" id="mNo">關閉</button></div></div>`; };
@@ -1122,6 +1131,11 @@ async function openMaskAdmin() {
     if (t.id === "mStart") { const v = $("#mNowT").value.trim(); if (!v) return; M.manual = { text: v, d: T }; await setKV("mask", M); return close(); }
     if (t.id === "mSetNow") { const v = $("#mNow").value.trim(); if (!v || !act) return; if (act.manual) M.manual.text = v; else (M.ovr ||= {})[act.id] = { d: T, t: v }; await setKV("mask", M); return close(); }
     if (t.id === "mStop") { if (act?.manual) M.manual = null; else if (act) (M.skip ||= {})[act.id] = T; await setKV("mask", M); return close(); }
+    const off = async d => { M.offUntil = d; await setKV("mask", M); close(); };
+    if (t.id === "mOffToday") return off(T);
+    if (t.id === "mOffWeek") { const n = new Date(), g = n.getDay(), add = g >= 1 && g <= 5 ? 5 - g : (5 - g + 7) % 7; return off(ymd(new Date(n.getTime() + add * 864e5))); }
+    if (t.id === "mOffTo") { const d = $("#mOffD").value; if (!d || d < T) { alert("請選擇今天或之後的日期"); return; } return off(d); }
+    if (t.id === "mResume") return off("");
     if (t.id === "mSave") { M.rules = readRules().filter(r => r.days.length && r.text); const np = $("#mNew").value.trim(); if (np) M.pin = np; await setKV("mask", M); return close(); } };
   ov.onkeydown = e => { if (e.key === "Enter" && $("#mPin")) $("#mOk").click(); };
   gate();
