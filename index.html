@@ -405,6 +405,9 @@ const dow = date => { const g = new Date(date + "T00:00:00").getDay(); return g 
 const stub = (id, icon, title, note) => ({ id, icon, title, summary: async () => null,
   render: el => el.innerHTML = `<h2>${title}</h2><p class="muted">${note}</p>` });
 const BOARD0 = { settings: { semesterStart: "2026-08-31" }, events: [], morningTemplates: {}, weeksData: {} };
+const NUMRE = /^\s*\d+\s*[.．、]\s*/;
+const hwLines = t => String(t || "").split("\n").map(x => x.trim()).filter(Boolean);
+const numHw = t => hwLines(t).map((x, i) => `${i + 1}.${x.replace(NUMRE, "")}`).join("\n");   // 聯絡簿自動加序號
 
 const home = {
   id: "home", icon: "🏠", title: "首頁", summary: async () => null,
@@ -424,14 +427,15 @@ function buildProj(b, overlay) {
   p.innerHTML = `<button class="pc" id="pT" style="left:12px;right:auto">＋ 訂正表</button>${overlay ? `<button class="pc" id="pX">✕</button>` : `<button class="pc" id="mLock" title="屏蔽模式管理（需密鑰）">🔒</button>`}
     <div class="pclk"></div><div class="pdate"></div><div class="pbox">
     <section><h2>早自修任務：</h2><div id="pM" contenteditable="true">${esc(d ? (b.morningOverride?.[today()] ?? b.morningTemplates?.[d]) : "")}</div></section>
-    <section><h2>聯絡簿：</h2><div id="pH" contenteditable="true">${esc(day.homework)}</div></section></div>`;
+    <section><h2>聯絡簿：</h2><div id="pH" contenteditable="true">${esc(numHw(day.homework))}</div></section></div>`;
   const clk = () => { const n = new Date();
     p.querySelector(".pclk").textContent = [n.getHours(), n.getMinutes(), n.getSeconds()].map(x => String(x).padStart(2, "0")).join("：");
     p.querySelector(".pdate").textContent = n.toLocaleDateString("zh-TW", { year: "numeric", month: "long", day: "numeric", weekday: "long" }); };
   clk(); const iv = (p._iv = setInterval(clk, 1000));
   p.onclick = e => { if (e.target.id === "pX") { clearInterval(iv); p.remove(); } if (e.target.id === "pT") floatTracker(p, b); if (e.target.id === "mLock") openMaskAdmin(); };
   p.addEventListener("focusout", async e => { if (!d) return; const v = e.target.innerText.replace(/\n+$/, "");
-    if (e.target.id === "pH") { const wk = weekNo(b, today()); ((b.weeksData ||= {})[wk] ||= {})[d] = { ...(b.weeksData[wk][d] || {}), homework: v }; }
+    if (e.target.id === "pH") { if (v === numHw(day.homework)) return; const wk = weekNo(b, today()), raw = hwLines(v).map(x => x.replace(NUMRE, "")).join("\n");
+      ((b.weeksData ||= {})[wk] ||= {})[d] = { ...(b.weeksData[wk][d] || {}), homework: raw }; }
     else if (e.target.id === "pM") (b.morningOverride ||= {})[today()] = v;
     else return; await setKV("board", b); });
   if (!overlay && b.tracker?.open) floatTracker(p, b);
@@ -482,7 +486,7 @@ const board = {
       const hs = b.settings?.holidayStart, hol = hs ? Math.max(0, Math.ceil((new Date(hs + "T00:00:00") - new Date(t0 + "T00:00:00")) / 864e5)) : "—";
       const hwText = [1, 2, 3, 4, 5].map(d => { const dt = new Date(w0); dt.setDate(dt.getDate() + (wk - 1) * 7 + d - 1);
         const ls = String(b.weeksData?.[wk]?.[d]?.homework || "").split("\n").map(x => x.trim()).filter(Boolean);
-        const body = !ls.length ? ["1.無作業"] : ls.some(x => /^\d+[.．、]/.test(x)) ? ls : ls.map((x, i) => `${i + 1}.${x}`);
+        const body = !ls.length ? ["1.無作業"] : ls.map((x, i) => `${i + 1}.${x.replace(NUMRE, "")}`);
         return `${dt.getFullYear() - 1911}年${dt.getMonth() + 1}月${dt.getDate()}日(${DAYS[d - 1]})\n${body.join("\n")}`; }).join("\n\n");
       const rows = [1, 2, 3, 4, 5].map(d => { const dt = new Date(w0); dt.setDate(dt.getDate() + (wk - 1) * 7 + d - 1);
         const day = b.weeksData?.[wk]?.[d] || {};
