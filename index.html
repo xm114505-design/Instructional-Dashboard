@@ -410,11 +410,14 @@ const hwLines = t => String(t || "").split("\n").map(x => x.trim()).filter(Boole
 const numHw = t => hwLines(t).map((x, i) => `${i + 1}.${x.replace(NUMRE, "")}`).join("\n");   // 聯絡簿自動加序號
 
 const home = {
-  id: "home", icon: "🏠", title: "首頁", summary: async () => null,
+  id: "home", icon: "🏠", title: "首頁", summary: async () => null, tk: 0,
   async render(el) {
-    const M = await loadMask(), act = activeMask(M), p = act ? buildMask(act.text) : buildProj(await getKV("board", BOARD0), false);
+    const tk = ++home.tk, M = await loadMask(), act = activeMask(M), b = act ? null : await getKV("board", BOARD0);
+    if (cur !== "home" || home.tk !== tk) return;            // 讀取期間已經切到別頁：不要把首頁畫面塞進別的頁面
+    const p = act ? buildMask(act.text) : buildProj(b, false);
     el.append(p); window.__iv = p._iv;
-    window.__iv2 = setInterval(() => { const n = activeMask(M); if (JSON.stringify([n?.key, n?.text]) !== JSON.stringify([act?.key, act?.text])) go("home"); }, 15000);
+    const iv = window.__iv2 = setInterval(() => { if (cur !== "home") return clearInterval(iv); const n = activeMask(M);
+      if (JSON.stringify([n?.key, n?.text]) !== JSON.stringify([act?.key, act?.text])) go("home"); }, 15000);
   }
 };
 const seatNums = () => seatList().map(r => r.seat);
@@ -1153,7 +1156,7 @@ const busy = () => { const e = document.activeElement; return !!e && !!e.matches
 function refresh() { if (busy() || window.__dirty) { pend = true; setTimeout(() => pend && refresh(), 1500); return; } pend = false; go(cur); }
 const onRemote = async keys => { if (keys.includes("points") && !PTS.dirty) PTS.p = null; if (hooks.size) { for (const h of hooks) await h(keys); return; }
   if (document.querySelector(".projw.ov, .mproj")) return; refresh(); };
-function go(id) { cur = id;
+function go(id) { cur = id; try { sessionStorage.setItem("dash_page", id); } catch {}
   $("#nav").innerHTML = MODS.map(m => `<button data-go="${m.id}" class="${m.id === id ? "on" : ""}"><span>${m.icon}</span><span class="t">${m.title}</span></button>`).join("");
   clearInterval(window.__iv); clearInterval(window.__iv2); const el = $("#view"); el.onclick = el.onchange = null; el.removeAttribute("data-sj"); el.removeAttribute("data-pg"); el.innerHTML = "";
   Promise.resolve(MODS.find(m => m.id === id).render(el)).catch(err => el.innerHTML = `<div class="card"><h2>這一頁載入失敗</h2><p class="muted">${esc(err.message)}</p></div>`);
@@ -1166,14 +1169,17 @@ $("#signin").onclick = () => login().catch(e => $("#loginMsg").textContent = "�
 const tick = () => $("#clock").textContent = new Date().toLocaleString("zh-TW", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 setInterval(tick, 20000); tick();
 
+let started = false;
 onUser(async user => {
-  $("#login").hidden = !!user; $("#app").hidden = !user; if (!user) { unsub?.(); return; }
+  $("#login").hidden = !!user; $("#app").hidden = !user; if (!user) { unsub?.(); started = false; return; }
+  if (started) return; started = true;
   try {
     ctx.cfg = { ...ctx.cfg, ...(await getConfig("main", {})) };
     ctx.roster = (await getConfig("roster", { students: [] })).students;
-    fill(); go("home"); unsub?.(); unsub = watchKV(onRemote);
+    fill(); let start = "home"; try { const sp = sessionStorage.getItem("dash_page"); if (MODS.some(m => m.id === sp)) start = sp; } catch {}
+    go(start); unsub?.(); unsub = watchKV(onRemote);
   } catch (e) {
-    $("#app").hidden = true; $("#login").hidden = false;
+    started = false; $("#app").hidden = true; $("#login").hidden = false;
     $("#loginMsg").textContent = "此帳號沒有讀取權限，請確認 Firestore 規則中的 Email。"; logout();
   }
 });
