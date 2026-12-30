@@ -415,7 +415,7 @@ const home = {
     const tk = ++home.tk, M = await loadMask(), act = activeMask(M), b = act ? null : await getKV("board", BOARD0);
     if (cur !== "home" || home.tk !== tk) return;            // 讀取期間已經切到別頁：不要把首頁畫面塞進別的頁面
     const p = act ? buildMask(act.text) : buildProj(b, false);
-    el.append(p); window.__iv = p._iv;
+    el.append(p); window.__iv = p._iv; p._fit?.(); requestAnimationFrame(() => p._fit?.());
     const iv = window.__iv2 = setInterval(() => { if (cur !== "home") return clearInterval(iv); const n = activeMask(M);
       if (JSON.stringify([n?.key, n?.text]) !== JSON.stringify([act?.key, act?.text])) go("home"); }, 15000);
   }
@@ -424,6 +424,11 @@ const seatNums = () => seatList().map(r => r.seat);
 const DAYS = ["一", "二", "三", "四", "五"];
 
 // ---- 投影頁：乾淨白底 + 可拖曳的小訂正表 ----
+function fitProj(p) {   // 項目多時，自動把字縮小到剛好放得下，避免孩子漏抄
+  p.querySelectorAll(".pbox section").forEach(sec => { const d = sec.querySelector("div[contenteditable]"); if (!d || !sec.clientHeight) return;
+    d.style.fontSize = ""; d.style.lineHeight = ""; let size = parseFloat(getComputedStyle(d).fontSize);
+    for (let i = 0; i < 40 && sec.scrollHeight > sec.clientHeight + 1 && size > 20; i++) { size = Math.max(20, size * 0.94); d.style.fontSize = size + "px"; if (size < 40) d.style.lineHeight = "1.35"; } });
+}
 function buildProj(b, overlay) {
   const d = dow(today()), day = d ? (b.weeksData?.[weekNo(b, today())]?.[d] || {}) : {};
   const p = document.createElement("div"); p.className = "projw" + (overlay ? " ov" : "");
@@ -442,9 +447,10 @@ function buildProj(b, overlay) {
     else if (e.target.id === "pM") (b.morningOverride ||= {})[today()] = v;
     else return; await setKV("board", b); });
   if (!overlay && b.tracker?.open) floatTracker(p, b);
+  const refit = () => fitProj(p); if (window.ResizeObserver) new ResizeObserver(refit).observe(p); p.addEventListener("input", refit); p._fit = refit;
   return p;
 }
-const openProj = b => document.body.append(buildProj(b, true));
+const openProj = b => { const p = buildProj(b, true); document.body.append(p); p._fit(); requestAnimationFrame(() => p._fit()); };
 function bigClock(el, small) {
   const c = document.createElement("div"); c.className = "bclk" + (small ? " sm" : "");
   const t = () => { const n = new Date(), z = x => String(x).padStart(2, "0");
